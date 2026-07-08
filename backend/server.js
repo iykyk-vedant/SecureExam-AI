@@ -6,6 +6,8 @@ const examController = require("./controllers/examController");
 const adminController = require("./controllers/adminController");
 const blueprintController = require("./controllers/blueprintController");
 const leakController = require("./controllers/leakController");
+const blockchainController = require("./controllers/blockchainController");
+const certificateController = require("./controllers/certificateController");
 const { verifyToken, verifyAdmin, verifyFacultyOrAdmin, requireRoles } = require("./middleware/authMiddleware");
 const eventBus = require("./services/eventBus");
 const { initSubscribers } = require("./services/eventBus");
@@ -131,6 +133,18 @@ app.get("/api/admin/export/:type", verifyToken, verifyAdmin, adminController.exp
 // Leak Detection Endpoints
 app.post("/api/leak/report", verifyToken, verifyFacultyOrAdmin, leakController.reportLeak);
 app.post("/api/leak/investigate", verifyToken, verifyFacultyOrAdmin, leakController.investigateLeak);
+
+// Blockchain Endpoints
+app.post("/api/blockchain/store", verifyToken, verifyFacultyOrAdmin, blockchainController.storeCredential);
+app.post("/api/blockchain/verify", blockchainController.verifyCredentialPublic);
+app.get("/api/blockchain/credential/:id", verifyToken, blockchainController.getCredentialById);
+
+// Certificate Endpoints
+app.post("/api/certificate/generate", verifyToken, verifyFacultyOrAdmin, certificateController.generatePreview);
+app.post("/api/certificate/issue", verifyToken, verifyFacultyOrAdmin, certificateController.issueCertificate);
+app.get("/api/certificate/:id/download", verifyToken, certificateController.downloadCertificate);
+app.get("/api/verify/:certificateId", certificateController.verifyPublic);
+app.get("/api/certificate/student/:firebaseUid", verifyToken, certificateController.getStudentCertificates);
 
 // Start Server after DB init
 async function startServer() {

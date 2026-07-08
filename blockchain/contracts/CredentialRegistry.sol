@@ -10,25 +10,27 @@ import "@openzeppelin/contracts/access/Ownable.sol";
 contract CredentialRegistry is Ownable {
     
     struct Credential {
-        string certificateId;
+        bytes32 certificateId;
         string firebaseUid;
-        string certificateHash;
+        string studentName;
+        bytes32 certificateHash;
         string ipfsCid;
         uint256 issuedAt;
         address issuer;
     }
 
     // Mapping from Certificate ID to Credential details
-    mapping(string => Credential) private credentials;
+    mapping(bytes32 => Credential) private credentials;
 
     // Mapping from Certificate File Hash (SHA-256) to Certificate ID
-    mapping(string => string) private hashToId;
+    mapping(bytes32 => bytes32) private hashToId;
 
     // Event emitted when a credential is successfully registered on the blockchain
     event CredentialIssued(
-        string indexed certificateId,
+        bytes32 indexed certificateId,
         string firebaseUid,
-        string certificateHash,
+        string studentName,
+        bytes32 certificateHash,
         string ipfsCid,
         uint256 issuedAt
     );
@@ -46,24 +48,27 @@ contract CredentialRegistry is Ownable {
      * @param _ipfsCid IPFS CID of the certificate PDF
      */
     function issueCredential(
-        string calldata _certificateId,
+        bytes32 _certificateId,
         string calldata _firebaseUid,
-        string calldata _certificateHash,
+        string calldata _studentName,
+        bytes32 _certificateHash,
         string calldata _ipfsCid
     ) external onlyOwner {
-        require(bytes(_certificateId).length > 0, "Certificate ID cannot be empty");
+        require(_certificateId != bytes32(0), "Certificate ID cannot be empty");
         require(bytes(_firebaseUid).length > 0, "Firebase UID cannot be empty");
-        require(bytes(_certificateHash).length > 0, "Certificate hash cannot be empty");
+        require(bytes(_studentName).length > 0, "Student name cannot be empty");
+        require(_certificateHash != bytes32(0), "Certificate hash cannot be empty");
         require(bytes(_ipfsCid).length > 0, "IPFS CID cannot be empty");
 
         // Duplicate checks
         require(credentials[_certificateId].issuedAt == 0, "Certificate already exists");
-        require(bytes(hashToId[_certificateHash]).length == 0, "Hash already registered");
+        require(hashToId[_certificateHash] == bytes32(0), "Hash already registered");
 
         // Store credential details
         credentials[_certificateId] = Credential({
             certificateId: _certificateId,
             firebaseUid: _firebaseUid,
+            studentName: _studentName,
             certificateHash: _certificateHash,
             ipfsCid: _ipfsCid,
             issuedAt: block.timestamp,
@@ -77,6 +82,7 @@ contract CredentialRegistry is Ownable {
         emit CredentialIssued(
             _certificateId,
             _firebaseUid,
+            _studentName,
             _certificateHash,
             _ipfsCid,
             block.timestamp
@@ -86,7 +92,7 @@ contract CredentialRegistry is Ownable {
     /**
      * @dev Retrieves credential details by Certificate ID.
      */
-    function getCredential(string calldata _certificateId) external view returns (Credential memory) {
+    function getCredential(bytes32 _certificateId) external view returns (Credential memory) {
         Credential memory cred = credentials[_certificateId];
         require(cred.issuedAt > 0, "Certificate does not exist");
         return cred;
@@ -95,9 +101,9 @@ contract CredentialRegistry is Ownable {
     /**
      * @dev Retrieves credential details by Certificate PDF Hash.
      */
-    function getCredentialByHash(string calldata _certificateHash) external view returns (Credential memory) {
-        string memory certId = hashToId[_certificateHash];
-        require(bytes(certId).length > 0, "Certificate hash not registered");
+    function getCredentialByHash(bytes32 _certificateHash) external view returns (Credential memory) {
+        bytes32 certId = hashToId[_certificateHash];
+        require(certId != bytes32(0), "Certificate hash not registered");
         return credentials[certId];
     }
 
@@ -107,14 +113,14 @@ contract CredentialRegistry is Ownable {
      * @return verified True if verified, false otherwise
      * @return credential The credential details
      */
-    function verifyCredential(string calldata _certificateHash) 
+    function verifyCredential(bytes32 _certificateHash) 
         external 
         view 
         returns (bool verified, Credential memory credential) 
     {
-        string memory certId = hashToId[_certificateHash];
-        if (bytes(certId).length == 0) {
-            return (false, Credential("", "", "", "", 0, address(0)));
+        bytes32 certId = hashToId[_certificateHash];
+        if (certId == bytes32(0)) {
+            return (false, Credential(bytes32(0), "", "", bytes32(0), "", 0, address(0)));
         }
         return (true, credentials[certId]);
     }

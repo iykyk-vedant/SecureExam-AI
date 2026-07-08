@@ -42,16 +42,19 @@ function init() {
 /**
  * Mints a credential to the blockchain.
  * @param {string} studentUid
+ * @param {string} studentName
  * @param {string} attemptId 
  * @param {string} certificateHash 
+ * @param {string} ipfsCid
  */
-async function mintCredential(studentUid, attemptId, certificateHash) {
+async function mintCredential(studentUid, studentName, attemptId, certificateHash, ipfsCid) {
   if (!contract) {
     throw new Error("Blockchain Service is not initialized. Cannot mint credential.");
   }
 
   try {
-    const tx = await contract.issueCredential(attemptId, studentUid, certificateHash, "ipfs://none");
+    const certIdBytes32 = ethers.encodeBytes32String(attemptId);
+    const tx = await contract.issueCredential(certIdBytes32, studentUid, studentName, certificateHash, ipfsCid || "ipfs://none");
     console.log(`Minting credential for student ${studentUid}... Transaction Hash: ${tx.hash}`);
     const receipt = await tx.wait();
     console.log(`Credential minted successfully in block ${receipt.blockNumber}`);
@@ -71,8 +74,8 @@ async function verifyCredential(certificateHash) {
   }
 
   try {
-    const [isValid, examId] = await contract.verifyCredential(certificateHash);
-    return { isValid, examId };
+    const [isValid, credentialStruct] = await contract.verifyCredential(certificateHash);
+    return { isValid, credential: credentialStruct };
   } catch (error) {
     console.error("Failed to verify credential:", error);
     throw error;
