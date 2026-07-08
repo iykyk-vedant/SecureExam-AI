@@ -107,6 +107,7 @@ app.post("/api/blueprints/preview", verifyToken, verifyFacultyOrAdmin, blueprint
 app.post("/api/question-bank/upload", verifyToken, verifyFacultyOrAdmin, upload.single("file"), questionBankController.uploadDocument);
 app.post("/api/question-bank/process", verifyToken, verifyFacultyOrAdmin, questionBankController.processDocument);
 app.get("/api/question-bank/documents", verifyToken, verifyFacultyOrAdmin, questionBankController.listDocuments);
+app.post("/api/question-bank/search", verifyToken, verifyFacultyOrAdmin, questionBankController.searchRelatedChunks);
 app.get("/api/concept-candidates", verifyToken, verifyFacultyOrAdmin, questionBankController.listConcepts);
 app.put("/api/concept-candidates/:id", verifyToken, verifyFacultyOrAdmin, questionBankController.updateConcept);
 app.post("/api/concept-candidates/:id/approve", verifyToken, verifyFacultyOrAdmin, questionBankController.approveConcept);

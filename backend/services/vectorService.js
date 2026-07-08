@@ -59,9 +59,12 @@ class VectorService {
       return;
     }
 
+    const isHttps = url.startsWith("https");
+
     this.client = new QdrantClient({
       url: url,
       apiKey: apiKey,
+      port: isHttps ? 443 : 6333,
     });
     
     // BAAI/bge-small-en-v1.5 has 384 dimensions

@@ -4,6 +4,34 @@ const { PDFParse } = require("pdf-parse");
 const db = require("../config/db");
 const { parseDocumentStructure, extractConcepts, normalizeConcepts, deduplicateConcepts, generateBlueprintsForConcept } = require("../utils/aiService");
 const { generateVariant } = require("../utils/variantEngine");
+const crypto = require("crypto");
+const vectorService = require("../services/vectorService");
+
+/**
+ * Paragraph-based text chunker for RAG.
+ */
+function chunkText(text, maxChunkSize = 1000) {
+  const paragraphs = text.split(/\n\s*\n/);
+  const chunks = [];
+  let currentChunk = "";
+
+  for (const para of paragraphs) {
+    const trimmed = para.trim();
+    if (!trimmed) continue;
+    if ((currentChunk + trimmed).length > maxChunkSize) {
+      if (currentChunk) chunks.push(currentChunk.trim());
+      currentChunk = trimmed + "\n\n";
+    } else {
+      currentChunk += trimmed + "\n\n";
+    }
+  }
+  if (currentChunk.trim()) {
+    chunks.push(currentChunk.trim());
+  }
+  return chunks;
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Handles document upload.
@@ -118,6 +146,34 @@ async function processDocument(req, res) {
       throw new Error("No text content could be extracted from the document.");
     }
 
+    // 3.5. RAG: Chunk text and vectorize into Qdrant
+    console.log("RAG: Chunking text...");
+    const chunks = chunkText(fileText, 800);
+    if (chunks.length > 0 && vectorService.client) {
+      try {
+        console.log(`RAG: Generating embeddings for ${chunks.length} chunks...`);
+        const embeddings = await vectorService.EmbeddingService.generateEmbeddings(chunks);
+        
+        console.log("RAG: Preparing points for Qdrant...");
+        const points = chunks.map((chunk, idx) => ({
+          id: crypto.randomUUID(),
+          vector: embeddings[idx],
+          payload: {
+            document_id: documentId,
+            text: chunk,
+            index: idx
+          }
+        }));
+
+        console.log("RAG: Uploading chunks to Qdrant...");
+        await vectorService.addChunks("secureexam_chunks", points);
+      } catch (ragError) {
+        console.error("RAG processing failed, continuing concept extraction:", ragError.message);
+      }
+    } else if (!vectorService.client) {
+      console.warn("Qdrant client not initialized. Skipping RAG indexing.");
+    }
+
     // 4. Stage 0: Document Structure Parsing
     console.log("Stage 0: Parsing document structure...");
     const parsedStructure = await parseDocumentStructure(fileText);
@@ -129,11 +185,17 @@ async function processDocument(req, res) {
       [JSON.stringify(parsedStructure), documentId]
     );
 
+    console.log("Throttling RAG: Sleeping for 3 seconds before concept extraction...");
+    await sleep(3000);
+
     // 5. Stage 1: Topic & Concept Extraction (from parsed structure)
     console.log("Stage 1: Extracting topics and concepts from parsed structure...");
     const extractionResult = await extractConcepts(parsedStructure);
     const rawTopics = extractionResult.topics || [];
     const rawConcepts = extractionResult.concepts || [];
+
+    console.log("Throttling RAG: Sleeping for 3 seconds before normalization...");
+    await sleep(3000);
 
     // Stage 2: Normalize raw concepts
     console.log("Stage 2: Normalizing concepts...");
@@ -496,7 +558,9 @@ async function generateBlueprintsBulk(req, res) {
         continue;
       }
 
-      // 2. Generate MCQ and Short Answer
+      // 2. Generate MCQ and Short Answer (with throttling to avoid 429 rate limits)
+      console.log(`Throttling bulk generation: sleeping 2 seconds before generating blueprints for concept ID ${id}...`);
+      await sleep(2000);
       const blueprints = await generateBlueprintsForConcept(concept);
 
       // 3. Save blueprints
@@ -894,6 +958,55 @@ async function deleteTopic(req, res) {
   }
 }
 
+/**
+ * Performs semantic search over the uploaded document chunks in Qdrant.
+ * Route: POST /api/question-bank/search
+ */
+async function searchRelatedChunks(req, res) {
+  const { query, limit } = req.body;
+
+  if (!query) {
+    return res.status(400).json({
+      success: false,
+      error: "Missing required parameter: query is required."
+    });
+  }
+
+  if (!vectorService.client) {
+    return res.status(503).json({
+      success: false,
+      error: "Vector service (Qdrant) is not initialized or configured."
+    });
+  }
+
+  try {
+    console.log(`Generating embedding for search query: "${query}"...`);
+    const queryEmbeddings = await vectorService.EmbeddingService.generateEmbeddings([query]);
+    const queryVector = queryEmbeddings[0];
+
+    console.log(`Searching Qdrant for similar chunks...`);
+    const results = await vectorService.searchSimilar("secureexam_chunks", queryVector, limit || 5);
+
+    return res.status(200).json({
+      success: true,
+      data: results.map(r => ({
+        id: r.id,
+        score: r.score,
+        text: r.payload?.text,
+        documentId: r.payload?.document_id,
+        index: r.payload?.index
+      }))
+    });
+  } catch (error) {
+    console.error("Semantic search failed:", error);
+    return res.status(500).json({
+      success: false,
+      error: "Semantic search failed.",
+      details: error.message
+    });
+  }
+}
+
 module.exports = {
   uploadDocument,
   processDocument,
@@ -912,5 +1025,6 @@ module.exports = {
   previewCandidateVariants,
   listDocuments,
   listTopics,
-  deleteTopic
+  deleteTopic,
+  searchRelatedChunks
 };

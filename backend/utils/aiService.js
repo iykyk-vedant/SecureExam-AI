@@ -117,8 +117,8 @@ function fallbackParseDocumentStructure(text) {
  * Uses Gemini API to parse document text into structured hierarchy.
  */
 async function geminiParseDocumentStructure(text, apiKey) {
-  // Truncate very long documents to avoid token limits
-  const truncated = text.length > 15000 ? text.slice(0, 15000) : text;
+  // Truncate very long documents to avoid token limits (increased for better coverage)
+  const truncated = text.length > 60000 ? text.slice(0, 60000) : text;
 
   const promptText = `
 You are an expert academic document parser. Analyze the following document text and extract its hierarchical structure.
@@ -160,7 +160,7 @@ ${truncated}
 `;
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
     const response = await axios.post(url, {
       contents: [{ parts: [{ text: promptText }] }]
     });
@@ -390,7 +390,7 @@ ${structureText}
 `;
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
     const response = await axios.post(url, {
       contents: [{
         parts: [{
@@ -514,7 +514,7 @@ ${JSON.stringify(rawConcepts.map(c => c.raw_concept || c.concept))}
 `;
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
     const response = await axios.post(url, {
       contents: [{
         parts: [{
@@ -714,16 +714,29 @@ function fallbackGenerateBlueprintsForConcept(concept) {
  * Calls Gemini v1.5 API to generate MCQ and Short Answer blueprints from concept details.
  */
 async function geminiGenerateBlueprintsForConcept(concept, apiKey) {
+  // Include source material context for content-aware question generation
+  const sourceContext = concept.source_snippet
+    ? `\nSOURCE MATERIAL FROM DOCUMENT:\n"${concept.source_snippet}"\n\nUse the source material above to craft questions that are specific, factual, and grounded in the actual content rather than generic.`
+    : '';
+
   const promptText = `
-You are an expert curriculum and assessment designer. Your task is to design two assessment blueprints (MCQ and Short Answer) for the following extracted and normalized concept.
+You are an expert curriculum and assessment designer. Your task is to design two HIGH-QUALITY assessment blueprints (MCQ and Short Answer) for the following extracted and normalized concept.
 
 CONCEPT DETAILS:
 Topic: ${concept.topic_name || 'General'}
 Concept: ${concept.normalized_concept}
 Learning Objective: ${concept.learning_objective || 'Recall and define the concept.'}
 Difficulty: ${concept.difficulty || 'Medium'}
+Extraction Reason: ${concept.extraction_reason || 'Key concept from study material.'}
+${sourceContext}
 
-Each blueprint MUST use dynamic variables/placeholders (e.g., {{variable}}) to allow generating unique questions.
+CRITICAL QUALITY RULES:
+1. Questions MUST be specific and test real understanding — NOT generic "Which of the following best defines..." questions.
+2. MCQ distractors (wrong options) must be plausible and pedagogically meaningful — they should represent common misconceptions.
+3. Use the source material to create questions that test specific facts, relationships, comparisons, or applications.
+4. Each blueprint MUST use dynamic variables/placeholders (e.g., {{variable}}) to allow generating unique question variants.
+5. Provide at least 3 different variable sets so the blueprint can generate multiple unique variants.
+
 Define variable_sets in one of two ways:
 - For generator: type="generator", and define variables with min/max, e.g., "variables": { "A": { "min": 5, "max": 20 } }
 - For explicit list: type="explicit", and define sets, e.g., "sets": [ { "var1": "value1", "var2": "value2" }, ... ]
@@ -760,7 +773,7 @@ Do not return any explanation or markdown formatting wrappers, return ONLY the r
 `;
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
     const response = await axios.post(url, {
       contents: [{
         parts: [{
